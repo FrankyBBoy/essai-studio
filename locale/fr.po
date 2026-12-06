@@ -1,0 +1,86 @@
+# Traduction française du jeu.
+# Les textes sources du code sont en anglais (langue par défaut).
+# Godot choisit ce fichier quand l'appareil est en français (fr, fr_FR, fr_CA...).
+msgid ""
+msgstr ""
+"Project-Id-Version: Template Game\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+# Menu principal
+msgid "Play"
+msgstr "Jouer"
+
+msgid "Best score: %d"
+msgstr "Meilleur score : %d"
+
+msgid "Ad privacy"
+msgstr "Confidentialité des pubs"
+
+msgid "Sound: on"
+msgstr "Son : oui"
+
+msgid "Sound: off"
+msgstr "Son : non"
+
+msgid "Vibration: on"
+msgstr "Vibrations : oui"
+
+msgid "Vibration: off"
+msgstr "Vibrations : non"
+
+# Jeu
+msgid "Lives: %d"
+msgstr "Vies : %d"
+
+msgid "Score: %d"
+msgstr "Score : %d"
+
+# Fin de partie
+msgid ""
+"Game over!\n"
+"Score: %d"
+msgstr ""
+"Partie terminée !\n"
+"Score : %d"
+
+msgid "New record!"
+msgstr "Nouveau record !"
+
+msgid ""
+"Continue with %d life\n"
+"(watch an ad)"
+msgid_plural ""
+"Continue with %d lives\n"
+"(watch an ad)"
+msgstr[0] ""
+"Continuer avec %d vie\n"
+"(regarder une pub)"
+msgstr[1] ""
+"Continuer avec %d vies\n"
+"(regarder une pub)"
+
+msgid "Play again"
+msgstr "Rejouer"
+
+msgid "Main menu"
+msgstr "Menu principal"
+
+# Pubs simulées (ordinateur uniquement)
+msgid "Close"
+msgstr "Fermer"
+
+msgid "Skip (no reward)"
+msgstr "Passer (sans récompense)"
+
+msgid "Simulated rewarded ad"
+msgstr "Publicité récompensée simulée"
+
+msgid "Simulated interstitial ad"
+msgstr "Publicité interstitielle simulée"
+
+msgid "Reward earned!"
+msgstr "Récompense obtenue !"

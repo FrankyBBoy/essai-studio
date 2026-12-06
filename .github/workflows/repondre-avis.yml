@@ -1,0 +1,60 @@
+# Publie sur Google Play les réponses aux avis écrites dans un commentaire d'une issue « Rapport hebdo ».
+# Le commentaire doit contenir un bloc ```reponses-avis avec une liste JSON [{"id": "...", "text": "..."}].
+# Le dépôt est privé : seuls ses collaborateurs (et Claude) peuvent commenter.
+name: Réponses aux avis
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: repondre-avis
+  cancel-in-progress: false
+
+env:
+  PACKAGE: com.frankybboy.templategame
+
+jobs:
+  repondre:
+    name: Publier les réponses
+    if: >-
+      contains(github.event.issue.labels.*.name, 'rapport-hebdo') &&
+      contains(github.event.comment.body, '```reponses-avis')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/metrics/requirements.txt
+
+      - run: pip install -r tools/metrics/requirements.txt
+
+      - name: Publier
+        id: publish
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          set +e
+          python3 tools/metrics/reply_reviews.py --package "$PACKAGE" > result.md
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          cat result.md
+
+      - name: Rendre compte dans l'issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          [ -s result.md ] || echo "La publication n'a pas pu démarrer (voir le journal de l'action)." > result.md
+          jq -n --rawfile body result.md '{body: $body}' \
+            | gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" --input - >/dev/null
+          [ "${{ steps.publish.outputs.code }}" = "0" ]

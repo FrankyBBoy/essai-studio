@@ -1,0 +1,28 @@
+# Godot
+.godot/
+*.translation
+export_credentials.cfg
+
+# Exports
+build/
+
+# Modèle de build Android (réinstallable) et téléchargements du plugin AdMob.
+# Les .aar des plugins (android/firebase_*/) restent suivis.
+android/build/
+android/.build_version
+addons/admob/downloads/
+
+# Configuration Firebase (contient une clé d'API)
+google-services.json
+
+# Python
+__pycache__/
+
+# Secrets (défense en plus du hook du plugin studio-mobile)
+*.keystore
+*.jks
+*.p12
+*.pem
+*service-account*.json
+client_secret*.json
+.env

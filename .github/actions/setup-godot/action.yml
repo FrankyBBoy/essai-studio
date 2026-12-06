@@ -1,0 +1,62 @@
+name: Installer Godot
+description: Télécharge Godot (headless Linux) et, au besoin, les modèles d'export Android. Mis en cache entre les exécutions.
+inputs:
+  version:
+    description: Version de Godot (ex. 4.7.2)
+    default: "4.7.2"
+  android-templates:
+    description: "true pour installer aussi les modèles d'export Android"
+    default: "false"
+outputs:
+  godot:
+    description: Chemin de l'exécutable Godot
+    value: ${{ steps.paths.outputs.godot }}
+runs:
+  using: composite
+  steps:
+    - id: paths
+      shell: bash
+      run: |
+        echo "dir=$HOME/godot-${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+        echo "godot=$HOME/godot-${{ inputs.version }}/godot" >> "$GITHUB_OUTPUT"
+        echo "templates=$HOME/.local/share/godot/export_templates/${{ inputs.version }}.stable" >> "$GITHUB_OUTPUT"
+
+    - id: cache-editor
+      uses: actions/cache@v5
+      with:
+        path: ${{ steps.paths.outputs.dir }}
+        key: godot-editor-${{ inputs.version }}-linux
+
+    - if: steps.cache-editor.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "${{ steps.paths.outputs.dir }}"
+        cd "${{ steps.paths.outputs.dir }}"
+        curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${{ inputs.version }}-stable/Godot_v${{ inputs.version }}-stable_linux.x86_64.zip"
+        unzip -q godot.zip
+        rm godot.zip
+        mv "Godot_v${{ inputs.version }}-stable_linux.x86_64" godot
+        chmod +x godot
+
+    - if: inputs.android-templates == 'true'
+      id: cache-templates
+      uses: actions/cache@v5
+      with:
+        path: ${{ steps.paths.outputs.templates }}
+        key: godot-templates-android-${{ inputs.version }}
+
+    # Seuls les fichiers Android du (gros) paquet de modèles sont gardés.
+    - if: inputs.android-templates == 'true' && steps.cache-templates.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        tmp="$RUNNER_TEMP/godot-templates"
+        mkdir -p "$tmp" "${{ steps.paths.outputs.templates }}"
+        curl -fsSL -o "$tmp/templates.tpz" "https://github.com/godotengine/godot/releases/download/${{ inputs.version }}-stable/Godot_v${{ inputs.version }}-stable_export_templates.tpz"
+        unzip -j -o "$tmp/templates.tpz" \
+          templates/version.txt templates/android_source.zip \
+          templates/android_debug.apk templates/android_release.apk \
+          -d "${{ steps.paths.outputs.templates }}"
+        rm -rf "$tmp"
+        ls -la "${{ steps.paths.outputs.templates }}"

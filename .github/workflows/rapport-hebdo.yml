@@ -1,0 +1,79 @@
+# Rapport hebdomadaire : collecte en lecture seule (Android vitals, avis Play, Firebase, AdMob)
+# et ouvre une issue « Rapport hebdo » avec le rapport et les données brutes (pour Claude).
+# Chaque source est facultative ; voir docs/suivi-hebdo.md pour les accès.
+name: Rapport hebdo
+
+on:
+  schedule:
+    # Lundi 10 h 17 UTC = 5 h 17 à Toronto en hiver (6 h 17 en été), avant la lecture de Claude à 7 h 35.
+    - cron: "17 10 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: rapport-hebdo
+  cancel-in-progress: false
+
+env:
+  PACKAGE: com.frankybboy.templategame
+  ADMOB_PUBLISHER_ID: pub-XXXXXXXXXXXXXXXX
+
+jobs:
+  rapport:
+    name: Collecter et publier le rapport
+    # Pas dans le dépôt modèle lui-même (seulement dans les jeux créés à partir de lui).
+    if: github.repository != 'FrankyBBoy/godot-mobile-template'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/metrics/requirements.txt
+
+      - run: pip install -r tools/metrics/requirements.txt
+
+      - name: Tests de la collecte
+        run: python3 -m unittest discover -s tools/metrics
+
+      - name: Collecter
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          GA4_PROPERTY_ID: ${{ vars.GA4_PROPERTY_ID }}
+          ADMOB_CLIENT_ID: ${{ secrets.ADMOB_CLIENT_ID }}
+          ADMOB_CLIENT_SECRET: ${{ secrets.ADMOB_CLIENT_SECRET }}
+          ADMOB_REFRESH_TOKEN: ${{ secrets.ADMOB_REFRESH_TOKEN }}
+        run: python3 tools/metrics/collect.py --package "$PACKAGE" --out build/metrics
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: rapport-hebdo
+          path: build/metrics/
+
+      - name: Ouvrir l'issue du rapport
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/labels" -f name=rapport-hebdo -f color=c2185b \
+            -f description="Rapport hebdomadaire automatique" >/dev/null 2>&1 || true
+          {
+            cat build/metrics/rapport.md
+            echo
+            echo "<details><summary>Données brutes (metrics.json)</summary>"
+            echo
+            echo '```json'
+            cat build/metrics/metrics.json
+            echo '```'
+            echo
+            echo "</details>"
+          } > build/metrics/issue.md
+          title="Rapport hebdo : semaine du $(jq -r .period.start build/metrics/metrics.json)"
+          jq -n --arg title "$title" --rawfile body build/metrics/issue.md \
+            '{title: $title, body: $body, labels: ["rapport-hebdo"]}' \
+            | gh api "repos/$GITHUB_REPOSITORY/issues" --input - --jq .html_url

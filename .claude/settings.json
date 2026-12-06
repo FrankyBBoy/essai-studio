@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "studio-mobile": {
+      "source": {
+        "source": "github",
+        "repo": "FrankyBBoy/studio-mobile"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "studio-mobile@studio-mobile": true
+  }
+}

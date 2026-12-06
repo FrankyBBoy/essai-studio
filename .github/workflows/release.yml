@@ -1,0 +1,182 @@
+# Publication : construit l'AAB signé avec la clé d'importation et l'envoie à la Play Console.
+# - À chaque fusion dans main : piste de test interne.
+# - À la main (onglet Actions > Publication > Run workflow) : piste interne, alpha (test fermé) ou beta (test ouvert).
+# La production n'est jamais automatique : elle se fait dans la Play Console.
+name: Publication
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "store/**"
+      - "site/**"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/rapport-hebdo.yml"
+      - ".github/workflows/repondre-avis.yml"
+      - "tools/metrics/**"
+  workflow_dispatch:
+    inputs:
+      track:
+        description: Piste de test Google Play
+        type: choice
+        options: [internal, alpha, beta]
+        default: internal
+      status:
+        description: "completed = disponible pour les testeurs ; draft = brouillon à finir dans la Play Console"
+        type: choice
+        options: [completed, draft]
+        default: completed
+      version_name:
+        description: Nom de version (vide = celui du preset « Android Release »)
+        required: false
+      notes:
+        description: Notes de version fr-CA (vide = titre du dernier commit)
+        required: false
+
+permissions:
+  contents: read
+
+# Une seule publication à la fois, pour ne jamais réutiliser un code de version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: "4.7.2"
+  PACKAGE: com.frankybboy.templategame
+  PRESET: Android Release
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+
+jobs:
+  publish:
+    name: Construire et envoyer sur Google Play
+    # Pas dans le dépôt modèle lui-même (seulement dans les jeux créés à partir de lui).
+    if: github.repository != 'FrankyBBoy/godot-mobile-template'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Vérifier les secrets
+        id: secrets
+        env:
+          KEYSTORE: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+          SERVICES: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          PLAY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          missing=""
+          [ -n "$KEYSTORE" ] || missing="$missing UPLOAD_KEYSTORE_BASE64"
+          [ -n "$PASSWORD" ] || missing="$missing UPLOAD_KEYSTORE_PASSWORD"
+          [ -n "$ALIAS" ] || missing="$missing UPLOAD_KEY_ALIAS"
+          [ -n "$SERVICES" ] || missing="$missing GOOGLE_SERVICES_JSON_BASE64"
+          [ -n "$PLAY" ] || missing="$missing PLAY_SERVICE_ACCOUNT_JSON"
+          if [ -n "$missing" ]; then
+            echo "::warning::Publication ignorée, secrets manquants :$missing (voir docs/publication-automatique.md)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@v5
+
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/ci/requirements.txt
+
+      - if: steps.secrets.outputs.ready == 'true'
+        run: pip install -r tools/ci/requirements.txt
+
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-godot-${{ env.GODOT_VERSION }}-${{ hashFiles('export_presets.cfg') }}
+          restore-keys: gradle-godot-${{ env.GODOT_VERSION }}-
+
+      - if: steps.secrets.outputs.ready == 'true'
+        id: godot
+        uses: ./.github/actions/setup-godot
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          android-templates: "true"
+
+      - name: Préparer le projet Android
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          GODOT: ${{ steps.godot.outputs.godot }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: tools/ci/prepare_android.sh
+
+      - name: Lancer les tests
+        if: steps.secrets.outputs.ready == 'true'
+        run: ${{ steps.godot.outputs.godot }} --headless --path . -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit
+
+      - name: Choisir le code de version
+        if: steps.secrets.outputs.ready == 'true'
+        id: version
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          read -r preset_code preset_name <<< "$(python3 tools/ci/set_version.py "$PRESET")"
+          code="$(python3 tools/ci/play_publish.py next-version-code --package "$PACKAGE" --min "$preset_code")"
+          name="${VERSION_NAME:-$preset_name}"
+          python3 tools/ci/set_version.py "$PRESET" "$code" "$name"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "### Version $name (code $code)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Exporter l'AAB signé
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.UPLOAD_KEY_ALIAS }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+        run: |
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$RUNNER_TEMP/upload.keystore"
+          echo "$UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
+          mkdir -p build
+          ${{ steps.godot.outputs.godot }} --headless --path . --export-release "$PRESET" build/templategame-release.aab
+          rm -f "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
+          test -s build/templategame-release.aab
+
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/upload-artifact@v5
+        with:
+          name: templategame-${{ steps.version.outputs.name }}-${{ steps.version.outputs.code }}-aab
+          path: build/templategame-release.aab
+          retention-days: 30
+
+      - name: Envoyer sur Google Play
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          TRACK: ${{ inputs.track || 'internal' }}
+          STATUS: ${{ inputs.status || 'completed' }}
+          NOTES: ${{ inputs.notes }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          if [ -z "$NOTES" ] && [ -n "$COMMIT_MESSAGE" ]; then
+            first="$(printf '%s\n' "$COMMIT_MESSAGE" | head -n1)"
+            if [[ "$first" == "Merge pull request"* ]]; then
+              # Pour une fusion de PR, le titre de la PR est dans le corps du commit.
+              NOTES="$(printf '%s\n' "$COMMIT_MESSAGE" | sed -n '3p')"
+            fi
+            NOTES="${NOTES:-$first}"
+          fi
+          python3 tools/ci/play_publish.py upload --package "$PACKAGE" --aab build/templategame-release.aab \
+            --track "$TRACK" --status "$STATUS" --notes "$NOTES"
+          echo "Envoyé sur la piste **$TRACK** ($STATUS)." >> "$GITHUB_STEP_SUMMARY"
